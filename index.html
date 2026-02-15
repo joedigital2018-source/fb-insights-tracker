@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FB Insights Tracker</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#111827"/>
+  <style>
+    :root{font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; color:#111827;}
+    body{margin:0; background:#f3f4f6;}
+    header{padding:16px; background:#111827; color:white;}
+    header h1{margin:0; font-size:18px;}
+    main{max-width:980px; margin:0 auto; padding:16px; display:grid; gap:16px;}
+    .card{background:white; border-radius:16px; padding:16px; box-shadow:0 6px 18px rgba(0,0,0,.08);}
+    .row{display:flex; gap:12px; flex-wrap:wrap; align-items:center;}
+    input[type="date"], button{padding:10px 12px; border-radius:12px; border:1px solid #e5e7eb; font-size:14px;}
+    button{cursor:pointer; background:#111827; color:white; border:none;}
+    button.secondary{background:#e5e7eb; color:#111827;}
+    button.danger{background:#b91c1c;}
+    .muted{color:#6b7280; font-size:13px;}
+    .grid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px;}
+    @media (max-width:720px){ .grid{grid-template-columns:1fr;} }
+    .metric{border:1px solid #e5e7eb; border-radius:14px; padding:12px;}
+    .metric .k{font-size:13px; color:#6b7280;}
+    .metric .v{font-size:26px; font-weight:700; margin-top:4px;}
+    .metric .d{font-size:13px; margin-top:2px;}
+    .ok{color:#047857;}
+    .bad{color:#b91c1c;}
+    .warn{color:#b45309;}
+    .table{width:100%; border-collapse:collapse; font-size:13px;}
+    .table th,.table td{border-bottom:1px solid #e5e7eb; padding:10px 8px; text-align:left;}
+    .pill{display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; background:#f3f4f6;}
+    .progress{height:10px; background:#e5e7eb; border-radius:999px; overflow:hidden;}
+    .bar{height:10px; background:#111827; width:0%;}
+    .thumbs{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+    .thumbs img{width:84px; height:84px; object-fit:cover; border-radius:12px; border:1px solid #e5e7eb;}
+    pre{white-space:pre-wrap; background:#0b1220; color:#e5e7eb; padding:12px; border-radius:12px; overflow:auto;}
+    .split{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+    @media (max-width:900px){ .split{grid-template-columns:1fr;} }
+  </style>
+</head>
+<body>
+<header>
+  <h1>FB Insights Tracker (PWA) — carica screenshot, salva e confronta</h1>
+</header>
+
+<main>
+  <div class="card">
+    <div class="row">
+      <label>
+        <div class="muted">Data (giorno a cui si riferiscono gli Insights)</div>
+        <input id="day" type="date" />
+      </label>
+
+      <label>
+        <div class="muted">Carica screenshot (uno o più)</div>
+        <input id="files" type="file" accept="image/*" multiple />
+      </label>
+
+      <button id="analyzeBtn">Analizza e salva</button>
+      <button id="exportBtn" class="secondary">Esporta CSV</button>
+      <button id="wipeBtn" class="danger">Reset</button>
+    </div>
+
+    <div class="muted" style="margin-top:10px">
+      Funziona in locale (sul telefono) e salva i dati sul dispositivo. L'estrazione dai screenshot usa OCR nel browser: a volte sbaglia.
+      Se un numero è errato, puoi correggerlo nel riepilogo “Dettagli OCR” prima di salvare.
+    </div>
+
+    <div class="thumbs" id="thumbs"></div>
+    <div style="margin-top:12px" class="progress"><div class="bar" id="bar"></div></div>
+    <div class="muted" id="status" style="margin-top:8px">Pronto.</div>
+  </div>
+
+  <div class="split">
+    <div class="card">
+      <h3 style="margin:0 0 10px 0">Oggi (selezionato)</h3>
+      <div class="grid" id="todayGrid"></div>
+      <div class="muted" style="margin-top:10px" id="compareText">Carica e salva un giorno per vedere il confronto col giorno precedente.</div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px 0">Storico</h3>
+      <table class="table" id="table">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Visualizzazioni</th>
+            <th>Interazioni</th>
+            <th>Follower</th>
+            <th>Clic link</th>
+            <th>Δ Vis.</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 10px 0">Dettagli OCR (debug)</h3>
+    <div class="muted">Qui vedi cosa ha letto l'OCR. Se serve, modifica i campi manualmente e poi premi “Salva correzioni”.</div>
+
+    <div class="grid" style="margin-top:12px">
+      <div class="metric"><div class="k">Visualizzazioni</div><input id="m_views" type="text" style="width:100%"></div>
+      <div class="metric"><div class="k">Interazioni con i contenuti</div><input id="m_interactions" type="text" style="width:100%"></div>
+      <div class="metric"><div class="k">Follower</div><input id="m_followers" type="text" style="width:100%"></div>
+      <div class="metric"><div class="k">Clic sul link</div><input id="m_clicks" type="text" style="width:100%"></div>
+      <div class="metric"><div class="k">Δ Visualizzazioni (%)</div><input id="m_views_delta" type="text" style="width:100%"></div>
+      <div class="metric"><div class="k">Note (opzionale)</div><input id="m_note" type="text" style="width:100%"></div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <button id="saveManualBtn" class="secondary">Salva correzioni (solo questo giorno)</button>
+      <span class="muted">Suggerimento: se l'OCR sballa, fai uno screenshot più “pulito” (zoom 100%, niente barra notifiche se possibile).</span>
+    </div>
+
+    <details style="margin-top:12px">
+      <summary class="muted">Testo OCR completo</summary>
+      <pre id="ocrText"></pre>
+    </details>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 10px 0">Installazione come App (Android)</h3>
+    <ol class="muted" style="line-height:1.5">
+      <li>Apri questa pagina da Chrome sul telefono.</li>
+      <li>Menù ⋮ → <b>Aggiungi alla schermata Home</b>.</li>
+      <li>Da lì si apre come un’app.</li>
+    </ol>
+    <div class="muted">Nota: per usarla offline serve che sia servita da un piccolo server (anche gratuito). Sotto trovi istruzioni nel file README.</div>
+  </div>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+  // ---- Storage helpers ----
+  const KEY = "fb_insights_tracker_v1";
+  const loadAll = () => {
+    try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; }
+  };
+  const saveAll = (rows) => localStorage.setItem(KEY, JSON.stringify(rows));
+
+  const fmtInt = (n) => (n===null||n===undefined||Number.isNaN(n)) ? "—" : n.toLocaleString("it-IT");
+  const parseItNumber = (s) => {
+    if (!s) return null;
+    // keep digits only, treat dot as thousands, comma as decimal (we ignore decimals for counts)
+    const cleaned = String(s).replace(/[^\d.,-]/g, "");
+    if (!cleaned) return null;
+    // for counts, remove thousands separators '.' and ',' then parse int
+    const asInt = cleaned.replace(/[.,]/g, "");
+    const n = parseInt(asInt, 10);
+    return Number.isFinite(n) ? n : null;
+  };
+  const parsePercent = (s) => {
+    if (!s) return null;
+    const cleaned = String(s).replace(/[^\d,.-]/g, "").replace(",", ".");
+    const n = parseFloat(cleaned);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  function computeDelta(today, prev){
+    if (!prev || today==null || prev==null) return null;
+    if (prev === 0) return null;
+    return ((today - prev) / prev) * 100;
+  }
+
+  // ---- OCR parsing ----
+  function extractMetrics(text){
+    const t = text.replace(/\s+/g, " ").trim();
+    const pickAfter = (labelRegex) => {
+      const m = t.match(labelRegex);
+      if (!m) return null;
+      // find next number-like token after match
+      const idx = m.index + m[0].length;
+      const tail = t.slice(idx);
+      const nm = tail.match(/[-]?\d[\d\.\,]*/);
+      return nm ? nm[0] : null;
+    };
+
+    // labels in Italian as in screenshots
+    const views = pickAfter(/Visualizzazioni\s*/i);
+    const interactions = pickAfter(/Interazioni\s+con\s+i\s+contenuti\s*/i);
+    const followers = pickAfter(/Follower\s*/i);
+    const clicks = pickAfter(/Clic\s+sul\s+link\s*/i);
+
+    // delta (the big percentage at top). Might be "aumentate ... 161%" or "diminuite ... 12,7%"
+    let delta = null;
+    const dm = t.match(/(aumentate|diminuite)[^%]{0,80}(\d[\d\.\,]*)\s*%/i);
+    if (dm) delta = dm[2];
+
+    return {
+      views_raw: views,
+      interactions_raw: interactions,
+      followers_raw: followers,
+      clicks_raw: clicks,
+      views_delta_raw: delta
+    };
+  }
+
+  // ---- UI ----
+  const el = (id) => document.getElementById(id);
+  const statusEl = el("status");
+  const barEl = el("bar");
+  const thumbsEl = el("thumbs");
+
+  const dayEl = el("day");
+  const filesEl = el("files");
+  const analyzeBtn = el("analyzeBtn");
+  const exportBtn = el("exportBtn");
+  const wipeBtn = el("wipeBtn");
+
+  const ocrTextEl = el("ocrText");
+  const todayGrid = el("todayGrid");
+  const compareText = el("compareText");
+  const tableBody = el("table").querySelector("tbody");
+
+  const m_views = el("m_views");
+  const m_interactions = el("m_interactions");
+  const m_followers = el("m_followers");
+  const m_clicks = el("m_clicks");
+  const m_views_delta = el("m_views_delta");
+  const m_note = el("m_note");
+  const saveManualBtn = el("saveManualBtn");
+
+  let lastDraft = null; // {date, metrics}
+
+  function setStatus(msg, pct=null){
+    statusEl.textContent = msg;
+    if (pct===null) barEl.style.width = "0%";
+    else barEl.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  }
+
+  function renderCards(row, prevRow){
+    todayGrid.innerHTML = "";
+    if (!row){
+      compareText.textContent = "Carica e salva un giorno per vedere i dati.";
+      return;
+    }
+    const fields = [
+      ["Visualizzazioni", row.views],
+      ["Interazioni", row.interactions],
+      ["Follower", row.followers],
+      ["Clic link", row.clicks],
+    ];
+    const deltas = [
+      ["Δ Visualizzazioni (vs ieri)", computeDelta(row.views, prevRow?.views)],
+      ["Δ Interazioni (vs ieri)", computeDelta(row.interactions, prevRow?.interactions)],
+      ["Δ Follower (vs ieri)", computeDelta(row.followers, prevRow?.followers)],
+      ["Δ Clic (vs ieri)", computeDelta(row.clicks, prevRow?.clicks)],
+    ];
+
+    const makeMetric = (k, v, d=null) => {
+      const div = document.createElement("div");
+      div.className = "metric";
+      const deltaText = (d===null || Number.isNaN(d)) ? "—" : (d>=0?"+":"") + d.toFixed(1).replace(".", ",") + "%";
+      const cls = d===null ? "muted" : (d>0 ? "ok" : (d<0 ? "bad" : "muted"));
+      div.innerHTML = `
+        <div class="k">${k}</div>
+        <div class="v">${fmtInt(v)}</div>
+        <div class="d ${cls}">${d===null ? "" : deltaText}</div>
+      `;
+      return div;
+    };
+
+    fields.forEach(([k,v]) => todayGrid.appendChild(makeMetric(k,v)));
+    deltas.forEach(([k,d]) => todayGrid.appendChild(makeMetric(k, null, d)));
+
+    const topDelta = row.views_delta;
+    if (topDelta!==null){
+      const sign = (row.delta_dir === "down") ? "-" : "+";
+      compareText.innerHTML = `Δ Visualizzazioni (28 giorni): <span class="pill">${sign}${String(topDelta).replace(".", ",")}%</span> ${row.delta_dir === "down" ? "in calo" : "in crescita"}.`;
+    } else {
+      compareText.textContent = "Δ Visualizzazioni (28 giorni): non rilevato dallo screenshot.";
+    }
+  }
+
+  function renderTable(rows){
+    tableBody.innerHTML = "";
+    rows.sort((a,b) => a.date.localeCompare(b.date));
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><button class="secondary" style="padding:6px 10px;border-radius:10px;border:1px solid #e5e7eb;background:#f3f4f6"
+          data-date="${r.date}">${r.date}</button></td>
+        <td>${fmtInt(r.views)}</td>
+        <td>${fmtInt(r.interactions)}</td>
+        <td>${fmtInt(r.followers)}</td>
+        <td>${fmtInt(r.clicks)}</td>
+        <td>${r.views_delta_from_prev==null ? "—" : ((r.views_delta_from_prev>=0?"+":"")+r.views_delta_from_prev.toFixed(1).replace(".", ",")+"%")}</td>
+      `;
+      tableBody.appendChild(tr);
+    });
+
+    tableBody.querySelectorAll("button[data-date]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const date = btn.getAttribute("data-date");
+        const all = loadAll().sort((a,b)=>a.date.localeCompare(b.date));
+        const idx = all.findIndex(x=>x.date===date);
+        const prev = idx>0 ? all[idx-1] : null;
+        renderCards(all[idx], prev);
+        fillManual(all[idx]);
+      });
+    });
+  }
+
+  function fillManual(row){
+    if (!row) return;
+    m_views.value = row.views ?? "";
+    m_interactions.value = row.interactions ?? "";
+    m_followers.value = row.followers ?? "";
+    m_clicks.value = row.clicks ?? "";
+    m_views_delta.value = row.views_delta ?? "";
+    m_note.value = row.note ?? "";
+  }
+
+  function getPrevRow(date){
+    const all = loadAll().sort((a,b)=>a.date.localeCompare(b.date));
+    const idx = all.findIndex(x=>x.date===date);
+    return idx>0 ? all[idx-1] : null;
+  }
+
+  function upsertRow(row){
+    const all = loadAll();
+    const i = all.findIndex(x => x.date === row.date);
+    if (i>=0) all[i] = {...all[i], ...row};
+    else all.push(row);
+    // compute day-to-day delta for views
+    all.sort((a,b)=>a.date.localeCompare(b.date));
+    for (let j=0;j<all.length;j++){
+      const prev = j>0 ? all[j-1] : null;
+      all[j].views_delta_from_prev = prev ? computeDelta(all[j].views, prev.views) : null;
+    }
+    saveAll(all);
+    renderTable(all);
+  }
+
+  async function runOCR(files){
+    const worker = await Tesseract.createWorker("ita");
+    let fullText = "";
+    for (let i=0;i<files.length;i++){
+      setStatus(`OCR in corso (${i+1}/${files.length})...`, (i/files.length)*100);
+      const { data } = await worker.recognize(files[i]);
+      fullText += "\n\n=== FILE " + (i+1) + " ===\n" + data.text;
+    }
+    await worker.terminate();
+    setStatus("OCR completato.", 100);
+    return fullText;
+  }
+
+  function renderThumbs(files){
+    thumbsEl.innerHTML = "";
+    [...files].slice(0,12).forEach(f => {
+      const img = document.createElement("img");
+      img.alt = f.name;
+      img.src = URL.createObjectURL(f);
+      thumbsEl.appendChild(img);
+    });
+  }
+
+  analyzeBtn.addEventListener("click", async () => {
+    const date = dayEl.value;
+    const files = filesEl.files;
+    if (!date){ alert("Seleziona una data."); return; }
+    if (!files || files.length===0){ alert("Carica almeno uno screenshot."); return; }
+
+    renderThumbs(files);
+    setStatus("Avvio OCR...", 5);
+
+    try{
+      const text = await runOCR(files);
+      ocrTextEl.textContent = text;
+
+      const raw = extractMetrics(text);
+      // convert
+      const views = parseItNumber(raw.views_raw);
+      const interactions = parseItNumber(raw.interactions_raw);
+      const followers = parseItNumber(raw.followers_raw);
+      const clicks = parseItNumber(raw.clicks_raw);
+      const views_delta = parsePercent(raw.views_delta_raw);
+
+      // detect up/down from text
+      const dir = /diminuite/i.test(text) ? "down" : (/aumentate/i.test(text) ? "up" : null);
+
+      const draft = { date, views, interactions, followers, clicks, views_delta, delta_dir: dir, note: "" };
+      lastDraft = draft;
+
+      // Fill manual fields for quick correction
+      fillManual(draft);
+
+      // Save now
+      upsertRow(draft);
+
+      // render cards
+      const prev = getPrevRow(date);
+      renderCards(draft, prev);
+
+      setStatus("Salvato ✅", 100);
+    } catch (e){
+      console.error(e);
+      setStatus("Errore OCR. Controlla la connessione o riprova.", null);
+      alert("Errore durante l'OCR: " + e.message);
+    }
+  });
+
+  saveManualBtn.addEventListener("click", () => {
+    const date = dayEl.value;
+    if (!date){ alert("Seleziona la data del giorno che vuoi correggere."); return; }
+    const row = {
+      date,
+      views: parseItNumber(m_views.value),
+      interactions: parseItNumber(m_interactions.value),
+      followers: parseItNumber(m_followers.value),
+      clicks: parseItNumber(m_clicks.value),
+      views_delta: parsePercent(m_views_delta.value),
+      note: (m_note.value || "").trim()
+    };
+    upsertRow(row);
+    const prev = getPrevRow(date);
+    renderCards(row, prev);
+    setStatus("Correzioni salvate ✅", 100);
+  });
+
+  exportBtn.addEventListener("click", () => {
+    const rows = loadAll().sort((a,b)=>a.date.localeCompare(b.date));
+    if (rows.length===0){ alert("Nessun dato da esportare."); return; }
+    const header = ["date","views","interactions","followers","clicks","views_delta_28d","views_delta_from_prev","note"];
+    const csv = [header.join(",")].concat(rows.map(r => ([
+      r.date,
+      r.views ?? "",
+      r.interactions ?? "",
+      r.followers ?? "",
+      r.clicks ?? "",
+      r.views_delta ?? "",
+      r.views_delta_from_prev ?? "",
+      (r.note ?? "").replaceAll('"','""')
+    ].map(v => `"${String(v)}"`).join(","))).join("\n");
+    const blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "fb-insights-tracker.csv";
+    a.click();
+  });
+
+  wipeBtn.addEventListener("click", () => {
+    if (!confirm("Sicuro? Cancella TUTTO lo storico sul telefono.")) return;
+    localStorage.removeItem(KEY);
+    renderTable([]);
+    renderCards(null, null);
+    ocrTextEl.textContent = "";
+    thumbsEl.innerHTML = "";
+    setStatus("Reset completato.", null);
+  });
+
+  // init
+  const today = new Date();
+  const iso = today.toISOString().slice(0,10);
+  dayEl.value = iso;
+  const rows = loadAll();
+  renderTable(rows);
+  // show latest
+  if (rows.length){
+    const sorted = rows.sort((a,b)=>a.date.localeCompare(b.date));
+    const last = sorted[sorted.length-1];
+    const prev = sorted.length>1 ? sorted[sorted.length-2] : null;
+    renderCards(last, prev);
+    fillManual(last);
+  }
+
+  // register SW
+  if ("serviceWorker" in navigator){
+    navigator.serviceWorker.register("service-worker.js").catch(()=>{});
+  }
+</script>
+</body>
+</html>
